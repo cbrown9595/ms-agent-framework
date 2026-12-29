@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/PizzaChat.Samples/PizzaChat.Samples.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/PizzaChat.Domain/PizzaChat.Domain.csproj" />
+    <Project Path="src/PizzaChat.Agent/PizzaChat.Agent.csproj" />
+    <Project Path="src/PizzaChat.Web/PizzaChat.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PizzaChat.Eval/PizzaChat.Eval.csproj" />
+    <Project Path="tests/PizzaChat.Tests/PizzaChat.Tests.csproj" />
+  </Folder>
+</Solution>

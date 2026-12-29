@@ -1,0 +1,2 @@
+# One line ending everywhere, as .editorconfig asks.
+* text=auto eol=lf

@@ -1,0 +1,170 @@
+@page "/"
+@implements IDisposable
+@inject OrderConversation Conversation
+@inject ProtectedSessionStorage Storage
+@inject ILogger<Home> Logger
+
+<main>
+    <header>
+        <h1>Slice House</h1>
+        <button type="button" @onclick="StartNewChatAsync" disabled="@busy">New chat</button>
+    </header>
+
+    <section class="messages" aria-live="polite">
+        <div class="bubble bot">Hi! What can I get you? Pickup only.</div>
+
+        @foreach (var entry in entries)
+        {
+            @if (entry.Order is { } order)
+            {
+                <OrderCard Summary="order" />
+            }
+            else
+            {
+                <div class="bubble @(entry.FromCustomer ? "customer" : "bot")">
+                    @if (entry.Tools.Count > 0)
+                    {
+                        <div class="tools">used @string.Join(", ", entry.Tools)</div>
+                    }
+                    @(entry.Text.Length == 0 && busy && !entry.FromCustomer ? "…" : entry.Text)
+                </div>
+            }
+        }
+    </section>
+
+    <EditForm Model="this" OnValidSubmit="SendAsync" class="input">
+        <InputText @bind-Value="Draft" placeholder="Type your order" autocomplete="off" aria-label="Message" />
+        <button type="submit" disabled="@(busy || conversationId is null)">Send</button>
+    </EditForm>
+</main>
+
+@code {
+    private const string StorageKey = "conversation";
+
+    private readonly List<Entry> entries = [];
+    private readonly CancellationTokenSource leaving = new();
+    private string? conversationId;
+    private bool busy;
+
+    public string? Draft { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        // Kept per browser tab, so a reload continues the conversation.
+        var stored = await Storage.GetAsync<string>(StorageKey);
+
+        if (stored is { Success: true, Value: { } id })
+        {
+            var snapshot = await Conversation.LoadAsync(id, leaving.Token);
+            entries.AddRange(snapshot.Messages.Select(
+                m => m.Order is { } card ? new Entry(card) : new Entry(m.FromCustomer, m.Text)));
+
+            conversationId = id;
+        }
+        else
+        {
+            await StartNewChatAsync();
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task StartNewChatAsync()
+    {
+        entries.Clear();
+        conversationId = Guid.NewGuid().ToString("N");
+        await Storage.SetAsync(StorageKey, conversationId);
+    }
+
+    private async Task SendAsync()
+    {
+        var text = Draft?.Trim();
+
+        if (busy || conversationId is null || string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        busy = true;
+        Draft = string.Empty;
+        entries.Add(new Entry(true, text));
+        var reply = new Entry(false, string.Empty);
+        entries.Add(reply);
+
+        try
+        {
+            await foreach (var chatEvent in Conversation.SendAsync(conversationId, text, leaving.Token))
+            {
+                switch (chatEvent)
+                {
+                    case ChatEvent.ReplyText piece:
+                        reply.Text += piece.Text;
+                        break;
+                    case ChatEvent.ReplyRestarted:
+                        reply.Text = string.Empty;
+                        break;
+                    case ChatEvent.ToolCalled tool:
+                        reply.Tools.Add(tool.Name);
+                        break;
+                    case ChatEvent.ConfirmationNeeded confirmation:
+                        entries.Add(new Entry(confirmation.Summary));
+                        break;
+                    case ChatEvent.OrderPlaced placed:
+                        entries.Insert(entries.IndexOf(reply), new Entry(placed.Receipt));
+                        break;
+                }
+
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (leaving.IsCancellationRequested)
+        {
+            // The page was closed.
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not answer the message");
+            entries.Add(new Entry(false, "Sorry, something went wrong. Please try again."));
+        }
+        finally
+        {
+            if (reply.Text.Length == 0 && reply.Tools.Count == 0)
+            {
+                entries.Remove(reply);
+            }
+
+            busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        leaving.Cancel();
+        leaving.Dispose();
+    }
+
+    private sealed class Entry
+    {
+        public Entry(bool fromCustomer, string text)
+        {
+            FromCustomer = fromCustomer;
+            Text = text;
+        }
+
+        public Entry(OrderSummary order)
+            : this(false, string.Empty) => Order = order;
+
+        public bool FromCustomer { get; }
+
+        public string Text { get; set; }
+
+        public OrderSummary? Order { get; }
+
+        public List<string> Tools { get; } = [];
+    }
+}

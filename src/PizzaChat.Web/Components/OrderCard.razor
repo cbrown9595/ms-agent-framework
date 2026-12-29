@@ -1,0 +1,36 @@
+@* An order as the database sees it, not as the model describes it. *@
+
+<div class="card @(Summary.OrderNumber is null ? "waiting" : "placed")">
+    <strong>@(Summary.OrderNumber is { } number ? $"Order #{number} placed" : "Please check your order")</strong>
+
+    <table>
+        @foreach (var line in Summary.Lines)
+        {
+            <tr>
+                <td>@line.Describe()</td>
+                <td class="amount">@Money.Format(line.Amount)</td>
+            </tr>
+        }
+        <tr class="total">
+            <td>Total</td>
+            <td class="amount">@Money.Format(Summary.Total)</td>
+        </tr>
+    </table>
+
+    <div>Ready for pickup in @Summary.ReadyInMinutes minutes</div>
+    <div>@Summary.CustomerName, @Summary.Phone</div>
+    @if (Summary.WantsTextAlert is { } wanted)
+    {
+        <div>Text alert: @(wanted ? "yes" : "no")</div>
+    }
+
+    @if (Summary.OrderNumber is null)
+    {
+        <div class="hint">Reply <b>yes</b> to place this order, or say what to change.</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public OrderSummary Summary { get; set; } = null!;
+}
